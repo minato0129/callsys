@@ -39,9 +39,15 @@ export interface Call {
   createdAt: string
   memo?: string       // この授業で書いたメモ(先生の画面のみ)。対応済で上書きされる
   callsToday?: number // この授業での呼び出し回数(今回を含む)
+  inToilet?: boolean  // 呼び出したあとトイレに行っている(先生の画面のみ)
 }
-export interface TeacherQueue { counts: Counts; head: Call[]; isOpen: boolean; serverTime: string }
-export interface StudentQueue { counts: Counts; position: number; myType: CallType | ''; isOpen: boolean }
+// トイレに行っている学生
+export interface ToiletEntry { studentId: string; studentName: string; since: string }
+export interface TeacherQueue { counts: Counts; head: Call[]; isOpen: boolean; toilet: ToiletEntry[]; serverTime: string }
+export interface StudentQueue {
+  counts: Counts; position: number; myType: CallType | ''; isOpen: boolean
+  toiletSince: string | null // 「トイレに行ってきます」を押した時刻(戻ったら null)
+}
 
 export interface Memo {
   id: number
@@ -117,6 +123,9 @@ export const api = {
   // replace: 同じ時間帯の授業に参加しているとき、そちらを抜けてから参加する
   join: (roomId: string, replace = false) => request<Room>('POST', '/api/join', { roomId, replace }),
   leaveRoom: (roomId: string) => request<void>('DELETE', `/api/rooms/${roomId}/enrollment`),
+  // トイレ: 行ってきます(先生に通知)/ 戻りました
+  toiletGo: (roomId: string) => request<void>('POST', `/api/rooms/${roomId}/toilet`),
+  toiletBack: (roomId: string) => request<void>('DELETE', `/api/rooms/${roomId}/toilet`),
   myRooms: () => request<{ rooms: Room[]; current: Room | null }>('GET', '/api/my/rooms'),
   call: (roomId: string, type: CallType) => request<void>('POST', `/api/rooms/${roomId}/calls`, { type }),
   cancelCall: (roomId: string) => request<void>('DELETE', `/api/rooms/${roomId}/calls/mine`),

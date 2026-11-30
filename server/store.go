@@ -377,6 +377,41 @@ func (s *Store) RoomByInviteToken(ctx context.Context, token string) (*Room, err
 	return &r, nil
 }
 
+// ---------- トイレ ----------
+
+// トイレに行っている扱いにする。すでに行っていれば false(先生への通知を重ねないため)
+func (s *Store) SetToilet(ctx context.Context, roomID, userID string) (bool, error) {
+	res := s.db.WithContext(ctx).Model(&Enrollment{}).
+		Where("room_id = ? AND user_id = ? AND (toilet_since IS NULL OR toilet_since < ?)", roomID, userID, now().Add(-toiletStale)).
+		Update("toilet_since", now())
+	return res.RowsAffected > 0, res.Error
+}
+
+// 戻った(授業の終了のときは userID を空にして全員分)
+func (s *Store) ClearToilet(ctx context.Context, roomID, userID string) error {
+	q := s.db.WithContext(ctx).Model(&Enrollment{}).Where("room_id = ? AND toilet_since IS NOT NULL", roomID)
+	if userID != "" {
+		q = q.Where("user_id = ?", userID)
+	}
+	return q.Update("toilet_since", nil).Error
+}
+
+// トイレに行っている学生(行った順)。「戻りました」を押し忘れたままの古いものは数えない
+func (s *Store) ToiletList(ctx context.Context, roomID string) ([]ToiletView, error) {
+	var es []Enrollment
+	err := s.db.WithContext(ctx).Preload("User").
+		Where("room_id = ? AND toilet_since >= ?", roomID, now().Add(-toiletStale)).
+		Order("toilet_since").Find(&es).Error
+	views := make([]ToiletView, len(es))
+	for i, e := range es {
+		views[i] = ToiletView{StudentID: e.UserID, StudentName: e.User.Name, Since: *e.ToiletSince}
+	}
+	return views, err
+}
+
+// 押し忘れなどで、これより前から「トイレ中」のままのものは無効とみなす
+const toiletStale = 2 * time.Hour
+
 func (s *Store) IsEnrolled(ctx context.Context, roomID, userID string) (bool, error) {
 	var n int64
 	err := s.db.WithContext(ctx).Model(&Enrollment{}).

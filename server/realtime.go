@@ -228,9 +228,10 @@ type roomNotifyState struct {
 }
 
 type Notifier struct {
-	app   *App
-	mu    sync.Mutex
-	rooms map[string]*roomNotifyState
+	app        *App
+	mu         sync.Mutex
+	rooms      map[string]*roomNotifyState
+	toiletSent map[string]time.Time // トイレの通知を最後に送った時刻(ルーム|学生)
 }
 
 func newNotifier(app *App) *Notifier {
@@ -442,5 +443,37 @@ func (n *Notifier) RunCloser(ctx context.Context) {
 				}
 			}
 		}
+	}
+}
+
+// 学生がトイレに行ったことを、ルームの先生全員(作った先生・担当の先生)に知らせる。
+// 押し直しで何度も届かないよう、同じ学生は 1 分に 1 回まで
+func (n *Notifier) Toilet(room *Room, studentName string) {
+	key := room.ID + "|" + studentName
+	n.mu.Lock()
+	if n.toiletSent == nil {
+		n.toiletSent = map[string]time.Time{}
+	}
+	if last, ok := n.toiletSent[key]; ok && time.Since(last) < time.Minute {
+		n.mu.Unlock()
+		return
+	}
+	n.toiletSent[key] = time.Now()
+	n.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ids, err := n.app.store.RoomStaffIDs(ctx, room)
+	if err != nil {
+		log.Printf("notifier: %v", err)
+		ids = []string{room.OwnerID}
+	}
+	for _, id := range ids {
+		n.app.push.Send(id, Notification{
+			Title: room.Subject + " " + room.ClassName,
+			Body:  studentName + " さんがトイレに行きました",
+			URL:   "/rooms/" + room.ID,
+			Kind:  "toilet",
+		})
 	}
 }
