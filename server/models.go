@@ -74,6 +74,8 @@ type Enrollment struct {
 	UserID    string    `gorm:"primaryKey;size:64;index"`
 	User      User      `gorm:"foreignKey:UserID"`
 	CreatedAt time.Time `gorm:"type:datetime(3)"`
+	// 「トイレに行ってきます」を押した時刻。「戻りました」・授業の終了で空にする
+	ToiletSince *time.Time `gorm:"type:datetime(3)"`
 }
 
 type Call struct {
@@ -188,6 +190,14 @@ type CallView struct {
 	// 先生の画面用(学生には返さない)
 	Memo       string `json:"memo,omitempty"`       // この授業で書いたメモ(上書きされる)
 	CallsToday int    `json:"callsToday,omitempty"` // この授業での呼び出し回数(今回を含む)
+	InToilet   bool   `json:"inToilet,omitempty"`   // 呼び出したあとトイレに行っている
+}
+
+// トイレに行っている学生(先生の画面のダイアログ用)
+type ToiletView struct {
+	StudentID   string    `json:"studentId"`
+	StudentName string    `json:"studentName"`
+	Since       time.Time `json:"since"`
 }
 
 type MemoView struct {

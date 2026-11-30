@@ -57,7 +57,7 @@ button { font: inherit; color: inherit; touch-action: manipulation; }
 .page { max-width: 560px; margin: 0 auto; padding: 12px 16px calc(28px + env(safe-area-inset-bottom)); }
 .page.with-tabbar { padding-bottom: calc(var(--tab-h) + 28px + env(safe-area-inset-bottom)); }
 .page.with-actionbar { padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
-.page.with-actionbar.tall { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
+.page.with-actionbar.tall { padding-bottom: calc(200px + env(safe-area-inset-bottom)); }
 .stack { display: flex; flex-direction: column; gap: 14px; }
 .row { display: flex; gap: 10px; }
 /* ルームのフォーム: クラス名(合同授業は複数) */
@@ -130,7 +130,8 @@ button { font: inherit; color: inherit; touch-action: manipulation; }
   padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
   background: linear-gradient(to top, var(--paper) 70%, transparent);
 }
-.actionbar > * { max-width: 528px; margin: 0 auto; }
+.actionbar { display: flex; flex-direction: column; gap: 8px; }
+.actionbar > * { width: 100%; max-width: 528px; margin: 0 auto; }
 .actionbar > .btn { display: flex; } /* inline-flex のままだと幅の広い画面で中央に来ない */
 
 /* ---------- 部品 ---------- */
@@ -211,6 +212,25 @@ textarea { resize: vertical; min-height: 96px; line-height: 1.6; }
 .teacher-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .teacher-list .chip { background: var(--board-soft); color: var(--board); }
 .teacher-main small { color: var(--muted); font-size: .78rem; overflow-wrap: anywhere; }
+/* トイレ */
+.btn.toilet-btn { gap: 8px; min-height: 44px; color: var(--muted); }
+.btn.toilet-btn svg { width: 20px; height: 20px; }
+.toilet-card { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: var(--radius); background: color-mix(in srgb, var(--chalk) 22%, var(--surface)); border: 2px solid var(--chalk); font-size: .92rem; }
+.toilet-card > svg { flex: none; width: 32px; height: 32px; color: var(--chalk-ink); }
+:root[data-theme="dark"] .toilet-card > svg { color: var(--chalk); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .toilet-card > svg { color: var(--chalk); } }
+.toilet-card-title { font-weight: 900; font-size: 1.05rem; }
+.toilet-row { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 48px; padding: 8px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); color: var(--muted); font: inherit; cursor: pointer; text-align: left; }
+.toilet-row svg { width: 20px; height: 20px; }
+.toilet-row b { font-size: 1.3rem; color: var(--ink); font-variant-numeric: tabular-nums; margin-left: 4px; }
+.toilet-row.active { border: 2px solid var(--chalk); background: color-mix(in srgb, var(--chalk) 16%, var(--surface)); color: var(--ink); font-weight: 700; }
+.toilet-row-more { margin-left: auto; font-size: 1.3rem; color: var(--muted); }
+.toilet-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); }
+.toilet-list li { display: flex; flex-direction: column; padding: 10px 14px; }
+.toilet-list li + li { border-top: 1px solid var(--line); }
+.toilet-name { font-weight: 800; }
+.toilet-since { font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chip.toilet { background: var(--chalk); color: var(--chalk-ink); }
 .bullets { margin: 0; padding-left: 1.2em; list-style: disc; display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: .92rem; }
 
 .empty { padding: 32px 8px; text-align: center; color: var(--muted); display: flex; flex-direction: column; gap: 12px; }

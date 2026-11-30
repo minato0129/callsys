@@ -4,7 +4,7 @@ import { QRCodeSVG } from 'qrcode.react'
 import { api, ApiError, CALL_LABEL, slotLabel, type Call, type OpenConflict, type Room, type TeacherQueue } from '../api'
 import { useNow, useRoomEvents } from '../app-context'
 import { elapsed, ErrorText, Header, IconButton, MenuSheet, PushBanner, Sheet, TabBar, TypeBadge } from '../components'
-import { IconClose, IconEdit, IconMore, IconQR, IconTrash, IconUsers } from '../icons'
+import { IconClose, IconEdit, IconMore, IconQR, IconToilet, IconTrash, IconUsers } from '../icons'
 import { RoomTeachersSheet } from './RoomTeachersSheet'
 import { RoomForm } from '../RoomForm'
 import { copyText } from '../clipboard'
@@ -17,6 +17,7 @@ function CallChips({ c, showMemoChip = true, showType = true }: { c: Call; showM
   return (
     <span className="chips">
       {showType && <span className={`chip ${typeClass(c)}`}>{CALL_LABEL[c.type]}</span>}
+      {c.inToilet && <span className="chip toilet">トイレ中</span>}
       {(c.callsToday ?? 0) > 1 && <span className="chip plain">{c.callsToday}回目</span>}
       {showMemoChip && c.memo && <span className="chip plain">メモあり</span>}
     </span>
@@ -31,7 +32,7 @@ export default function TeacherRoom() {
   const [queue, setQueue] = useState<TeacherQueue | null>(null)
   const [selected, setSelected] = useState<Call | null>(null)
   const [memo, setMemo] = useState('')
-  const [sheet, setSheet] = useState<'none' | 'menu' | 'edit' | 'qr' | 'open-conflict' | 'teachers'>('none')
+  const [sheet, setSheet] = useState<'none' | 'menu' | 'edit' | 'qr' | 'open-conflict' | 'teachers' | 'toilet'>('none')
   const [openConflict, setOpenConflict] = useState<OpenConflict | null>(null)
   const [switching, setSwitching] = useState(false)
   const [error, setError] = useState('')
@@ -180,6 +181,16 @@ export default function TeacherRoom() {
             </dl>
           )}
 
+          {/* トイレに行っている人数。押すと名前の一覧(合同授業で人数が多くても画面があふれないように) */}
+          {queue?.isOpen && (
+            <button type="button" className={`toilet-row ${queue.toilet.length > 0 ? 'active' : ''}`} onClick={() => setSheet('toilet')}>
+              <IconToilet />
+              <span>トイレ</span>
+              <b>{queue.toilet.length}</b><span>人</span>
+              <span className="toilet-row-more" aria-hidden>›</span>
+            </button>
+          )}
+
           {/* PC だけ: 参加用の QR を横に出しておく。プロジェクターに映すときは「大きく表示」 */}
           <section className="qr-card desktop-only" aria-label="参加用の QR コード">
             <QRCodeSVG value={joinUrl} size={168} marginSize={1} className="qr-card-code" />
@@ -262,6 +273,22 @@ export default function TeacherRoom() {
       )}
 
       {/* 学生にスマホの画面を見せて読み取ってもらうので、全画面で大きく出す */}
+      {sheet === 'toilet' && queue && (
+        <Sheet title={`トイレに行っている学生(${queue.toilet.length}人)`} onClose={closeSheet}>
+          {queue.toilet.length === 0 ? (
+            <p className="muted">今はいません。</p>
+          ) : (
+            <ul className="toilet-list">
+              {queue.toilet.map((t) => (
+                <li key={t.studentId}>
+                  <span className="toilet-name">{t.studentName}</span>
+                  <span className="toilet-since">{new Date(t.since).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })} から・{elapsed(t.since, now)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Sheet>
+      )}
       {sheet === 'open-conflict' && openConflict && (
         <Sheet title="ほかの授業が授業中です" onClose={closeSheet}>
           <div className="stack">

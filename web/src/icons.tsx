@@ -51,3 +51,7 @@ export const IconLeave = (p: P) => (
 export const IconUsers = (p: P) => (
   <svg {...base(p)}><circle cx="9" cy="8" r="3.5" /><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.3c1.8.8 3 2.6 3 4.7v1" /></svg>
 )
+// トイレ(人のピクトグラム)
+export const IconToilet = (p: P) => (
+  <svg {...base(p)}><circle cx="12" cy="4.5" r="2" /><path d="M8.5 21v-6H7l1.6-6.2A1.5 1.5 0 0 1 10 7.7h4a1.5 1.5 0 0 1 1.4 1.1L17 15h-1.5v6M12 15v6" /></svg>
+)

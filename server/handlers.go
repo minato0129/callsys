@@ -58,6 +58,8 @@ func (app *App) routes(e *echo.Echo) {
 	// 学生
 	api.POST("/join", app.handleJoin, login, student)
 	api.DELETE("/rooms/:id/enrollment", app.handleLeave, login, student)
+	api.POST("/rooms/:id/toilet", app.handleToiletGo, login, student)
+	api.DELETE("/rooms/:id/toilet", app.handleToiletBack, login, student)
 	api.GET("/my/rooms", app.handleMyRooms, login, student)
 	api.POST("/rooms/:id/calls", app.handleCreateCall, login, student)
 	api.DELETE("/rooms/:id/calls/mine", app.handleCancelCall, login, student)
@@ -468,8 +470,11 @@ func (app *App) closeRoom(ctx context.Context, room *Room) error {
 	if err := app.store.SetManualState(ctx, room.ID, nil, closedUntil); err != nil {
 		return err
 	}
-	// 残っている呼び出しは取り消す
+	// 残っている呼び出しは取り消し、トイレ中もなくす
 	if err := app.store.CancelAllWaiting(ctx, room.ID); err != nil {
+		return err
+	}
+	if err := app.store.ClearToilet(ctx, room.ID, ""); err != nil {
 		return err
 	}
 	room.OpenUntil, room.ClosedUntil = nil, closedUntil
@@ -587,7 +592,18 @@ func (app *App) handleQueue(c echo.Context) error {
 		if err := app.store.FillLessonInfo(c.Request().Context(), room.ID, app.cfg.lessonDate(t), app.cfg.dayStart(t), head); err != nil {
 			return err
 		}
-		return c.JSON(http.StatusOK, map[string]any{"counts": cnt, "head": head, "isOpen": room.IsOpen, "serverTime": time.Now().UTC()})
+		toilet, err := app.toiletList(c.Request().Context(), room)
+		if err != nil {
+			return err
+		}
+		inToilet := map[string]bool{}
+		for _, v := range toilet {
+			inToilet[v.StudentID] = true
+		}
+		for i := range head {
+			head[i].InToilet = inToilet[head[i].StudentID]
+		}
+		return c.JSON(http.StatusOK, map[string]any{"counts": cnt, "head": head, "isOpen": room.IsOpen, "toilet": toilet, "serverTime": time.Now().UTC()})
 	}
 	// 学生には自分の順番だけ(他の学生の名前は見せない)
 	position, myType := 0, ""
@@ -597,7 +613,60 @@ func (app *App) handleQueue(c echo.Context) error {
 			break
 		}
 	}
-	return c.JSON(http.StatusOK, map[string]any{"counts": cnt, "position": position, "myType": myType, "isOpen": room.IsOpen})
+	toilet, err := app.toiletList(c.Request().Context(), room)
+	if err != nil {
+		return err
+	}
+	var toiletSince *time.Time
+	for _, v := range toilet {
+		if v.StudentID == u.ID {
+			toiletSince = &v.Since
+		}
+	}
+	return c.JSON(http.StatusOK, map[string]any{"counts": cnt, "position": position, "myType": myType, "isOpen": room.IsOpen, "toiletSince": toiletSince})
+}
+
+// トイレに行っている学生。授業時間外は誰もいないものとする
+func (app *App) toiletList(ctx context.Context, room *Room) ([]ToiletView, error) {
+	if !room.IsOpen {
+		return []ToiletView{}, nil
+	}
+	return app.store.ToiletList(ctx, room.ID)
+}
+
+// POST /api/rooms/:id/toilet 学生が「トイレに行ってきます」。先生(担当の先生も)に通知する
+func (app *App) handleToiletGo(c echo.Context) error {
+	room, err := app.memberRoom(c)
+	if err != nil {
+		return err
+	}
+	if !app.withOpen(room).IsOpen {
+		return echo.NewHTTPError(http.StatusBadRequest, "授業時間外です")
+	}
+	u := currentUser(c)
+	ctx := c.Request().Context()
+	changed, err := app.store.SetToilet(ctx, room.ID, u.ID)
+	if err != nil {
+		return err
+	}
+	if changed {
+		app.notifier.Toilet(room, u.Name)
+	}
+	app.hub.publish(room.ID) // 先生の画面の人数を更新させる
+	return c.NoContent(http.StatusNoContent)
+}
+
+// DELETE /api/rooms/:id/toilet 学生が「戻りました」
+func (app *App) handleToiletBack(c echo.Context) error {
+	room, err := app.memberRoom(c)
+	if err != nil {
+		return err
+	}
+	if err := app.store.ClearToilet(c.Request().Context(), room.ID, currentUser(c).ID); err != nil {
+		return err
+	}
+	app.hub.publish(room.ID)
+	return c.NoContent(http.StatusNoContent)
 }
 
 // ---------- student ----------

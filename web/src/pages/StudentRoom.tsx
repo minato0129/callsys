@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, CALL_LABEL, slotLabel, type CallType, type Room, type StudentQueue } from '../api'
 import { useRoomEvents } from '../app-context'
 import { ErrorText, Header, IconButton, MenuSheet, PushBanner, Sheet, TypeBadge } from '../components'
-import { IconCheck, IconLeave, IconMore, IconQuestion, IconUser } from '../icons'
+import { IconCheck, IconLeave, IconMore, IconQuestion, IconToilet, IconUser } from '../icons'
 import { chime, onForegroundPush } from '../push'
 
 export default function StudentRoom() {
@@ -14,7 +14,7 @@ export default function StudentRoom() {
   const [loadError, setLoadError] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
-  const [sheet, setSheet] = useState<'menu' | 'leave' | 'cancel' | null>(null)
+  const [sheet, setSheet] = useState<'menu' | 'leave' | 'cancel' | 'toilet' | null>(null)
   const nav = useNavigate()
 
   const load = useCallback(async () => {
@@ -50,9 +50,17 @@ export default function StudentRoom() {
     } catch (e) { setError((e as Error).message); setSheet(null) } finally { setBusy(false) }
   }
 
+  // トイレ: 「行ってきます」で先生に通知、「戻りました」で戻す。呼び出しの順番はそのまま
+  const toilet = async (go: boolean) => {
+    setError('')
+    setBusy(true)
+    try { await (go ? api.toiletGo(id) : api.toiletBack(id)); await load() } catch (e) { setError((e as Error).message) } finally { setBusy(false); setSheet(null) }
+  }
+
   const open = queue?.isOpen ?? false
   const waiting = !!queue?.myType
   const first = waiting && queue!.position === 1
+  const inToilet = open && !!queue?.toiletSince
 
   return (
     <>
@@ -69,6 +77,16 @@ export default function StudentRoom() {
       />
       <main className="page stack with-actionbar tall">
         <PushBanner text="自分の番が近づいたら通知を受け取る" />
+
+        {inToilet && (
+          <section className="toilet-card" aria-live="polite">
+            <IconToilet />
+            <div>
+              <p className="toilet-card-title">トイレに行っています</p>
+              <p>{new Date(queue!.toiletSince!).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })} から。先生に知らせてあります。戻ったら下の「戻りました」を押してください。</p>
+            </div>
+          </section>
+        )}
 
         {/* 整理券。呼び出し中は自分の順番を大きく出す */}
         <section className={`ticket ${waiting ? 'waiting' : ''} ${first ? 'first' : ''} ${waiting ? (queue!.myType === 'CHECK' ? 'check' : 'question') : ''}`} aria-live="polite">
@@ -106,7 +124,11 @@ export default function StudentRoom() {
 
       {/* 親指が届く画面の下に、呼び出しのボタンを置く */}
       <div className="actionbar">
-        {waiting ? (
+        {inToilet ? (
+          <button type="button" className="btn primary wide large" disabled={busy} onClick={() => void toilet(false)}>
+            戻りました
+          </button>
+        ) : waiting ? (
           <button type="button" className="btn wide large danger-outline" disabled={busy} onClick={() => setSheet('cancel')}>
             呼び出しを取り消す
           </button>
@@ -121,7 +143,29 @@ export default function StudentRoom() {
             ))}
           </div>
         )}
+        {/* トイレのときは、質問で呼ばずにこのボタンで先生に知らせる(授業中のみ) */}
+        {open && !inToilet && (
+          <button type="button" className="btn wide toilet-btn" disabled={busy} onClick={() => setSheet('toilet')}>
+            <IconToilet />トイレに行ってきます
+          </button>
+        )}
       </div>
+
+      {sheet === 'toilet' && (
+        <Sheet title="トイレに行きますか?" onClose={() => setSheet(null)}>
+          <div className="stack">
+            <p>先生に「トイレに行きました」と通知します。先生に声をかけなくても大丈夫です。</p>
+            <ul className="bullets">
+              <li>戻ったら「戻りました」を押してください</li>
+              {waiting && <li>呼び出しの順番はそのままです</li>}
+            </ul>
+            <div className="row">
+              <button type="button" className="btn large" onClick={() => setSheet(null)}>やめる</button>
+              <button type="button" className="btn large primary" disabled={busy} onClick={() => void toilet(true)}>行ってきます</button>
+            </div>
+          </div>
+        </Sheet>
+      )}
 
       {sheet === 'menu' && (
         <MenuSheet onClose={() => setSheet(null)} items={[
