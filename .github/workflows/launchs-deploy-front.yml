@@ -7,7 +7,7 @@
 #        LAUNCHS_TOKEN  この deploy の「自動デプロイ(webhook)」で発行したトークン
 #   2. 最初の実行のあと、ghcr.io のパッケージ「launchs-a781926b-1493-45bb-8e9c-ce3adacbf1cb」を、公開(Public)にする。
 #        (GitHub のパッケージは、最初は非公開。launchs は、非公開のイメージを取得できない)
-name: Deploy to launchs
+name: Deploy to launchs frontend
 
 # 動くとき: main ブランチへの push(自動)と、Actions タブの「Run workflow」(手動)。
 on:
