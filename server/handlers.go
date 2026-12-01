@@ -649,6 +649,15 @@ func (app *App) handleToiletGo(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	// 呼び出し中にトイレに行くときは、呼び出しを取り消す(戻ったら、もう一度呼び出す)。
+	// トイレ中の印を付けたあとに取り消すので、この間に新しい呼び出しが入ることはない
+	cancelled, err := app.store.CancelMyCall(ctx, room.ID, u.ID)
+	if err != nil {
+		return err
+	}
+	if cancelled {
+		app.notifier.QueueChanged(room.ID, reasonCancelled)
+	}
 	if changed {
 		app.notifier.Toilet(room, u.Name)
 	}
@@ -775,6 +784,12 @@ func (app *App) handleCreateCall(c echo.Context) error {
 	}
 	if err := c.Bind(&in); err != nil || (in.Type != "QUESTION" && in.Type != "CHECK") {
 		return echo.NewHTTPError(http.StatusBadRequest, "呼び出しの種類が不正です")
+	}
+	// トイレに行っている間は、列に並べない(戻ってから呼び出す)
+	if inToilet, err := app.store.IsInToilet(c.Request().Context(), room.ID, currentUser(c).ID); err != nil {
+		return err
+	} else if inToilet {
+		return echo.NewHTTPError(http.StatusConflict, "トイレに行っている間は呼び出せません。戻ったら「戻りました」を押してください")
 	}
 	if err := app.store.CreateCall(c.Request().Context(), room.ID, currentUser(c).ID, in.Type); errors.Is(err, ErrAlreadyWaiting) {
 		return echo.NewHTTPError(http.StatusConflict, "すでに呼び出し中です")

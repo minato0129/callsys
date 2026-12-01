@@ -50,7 +50,8 @@ export default function StudentRoom() {
     } catch (e) { setError((e as Error).message); setSheet(null) } finally { setBusy(false) }
   }
 
-  // トイレ: 「行ってきます」で先生に通知、「戻りました」で戻す。呼び出しの順番はそのまま
+  // トイレ: 「行ってきます」で先生に通知(呼び出し中なら取り消される)、「戻りました」で戻す。
+  // トイレに行っている間は呼び出せない
   const toilet = async (go: boolean) => {
     setError('')
     setBusy(true)
@@ -83,7 +84,8 @@ export default function StudentRoom() {
             <IconToilet />
             <div>
               <p className="toilet-card-title">トイレに行っています</p>
-              <p>{new Date(queue!.toiletSince!).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })} から。先生に知らせてあります。戻ったら下の「戻りました」を押してください。</p>
+              <p>{new Date(queue!.toiletSince!).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })} から。先生に知らせてあります。</p>
+              <p><b>トイレに行っている間は、呼び出せません。</b>戻ったら下の「戻りました」を押してから、呼び出してください。</p>
             </div>
           </section>
         )}
@@ -110,7 +112,7 @@ export default function StudentRoom() {
             <>
               <p className="ticket-head">待っている人</p>
               <p className="ticket-no idle"><b>{queue.counts.total}</b><span>人</span></p>
-              <p className="ticket-foot">下のボタンで先生を呼び出せます</p>
+              <p className="ticket-foot">{inToilet ? '戻ってから、先生を呼び出せます' : '下のボタンで先生を呼び出せます'}</p>
             </>
           ) : (
             <>
@@ -143,7 +145,8 @@ export default function StudentRoom() {
             ))}
           </div>
         )}
-        {/* トイレのときは、質問で呼ばずにこのボタンで先生に知らせる(授業中のみ) */}
+        {/* トイレのときは、質問で呼ばずにこのボタンで先生に知らせる(授業中のみ)。
+            呼び出し中に押すと、呼び出しは取り消される */}
         {open && !inToilet && (
           <button type="button" className="btn wide toilet-btn" disabled={busy} onClick={() => setSheet('toilet')}>
             <IconToilet />トイレに行ってきます
@@ -155,9 +158,15 @@ export default function StudentRoom() {
         <Sheet title="トイレに行きますか?" onClose={() => setSheet(null)}>
           <div className="stack">
             <p>先生に「トイレに行きました」と通知します。先生に声をかけなくても大丈夫です。</p>
+            {waiting && (
+              <div className="callout">
+                <p className="callout-title">今の呼び出しは取り消されます</p>
+                <p>先生に対応してもらっている最中の場合は、先生に一声かけてから行ってください。</p>
+              </div>
+            )}
             <ul className="bullets">
-              <li>戻ったら「戻りました」を押してください</li>
-              {waiting && <li>呼び出しの順番はそのままです</li>}
+              <li>トイレに行っている間は、先生を呼び出せません</li>
+              <li>戻ったら「戻りました」を押してください。そのあと呼び出すと、列の最後に並びます</li>
             </ul>
             <div className="row">
               <button type="button" className="btn large" onClick={() => setSheet(null)}>やめる</button>
