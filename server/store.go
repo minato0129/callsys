@@ -387,6 +387,15 @@ func (s *Store) SetToilet(ctx context.Context, roomID, userID string) (bool, err
 	return res.RowsAffected > 0, res.Error
 }
 
+// いまトイレに行っているか。「戻りました」を押し忘れたままの古いものは数えない
+func (s *Store) IsInToilet(ctx context.Context, roomID, userID string) (bool, error) {
+	var n int64
+	err := s.db.WithContext(ctx).Model(&Enrollment{}).
+		Where("room_id = ? AND user_id = ? AND toilet_since >= ?", roomID, userID, now().Add(-toiletStale)).
+		Count(&n).Error
+	return n > 0, err
+}
+
 // 戻った(授業の終了のときは userID を空にして全員分)
 func (s *Store) ClearToilet(ctx context.Context, roomID, userID string) error {
 	q := s.db.WithContext(ctx).Model(&Enrollment{}).Where("room_id = ? AND toilet_since IS NOT NULL", roomID)
