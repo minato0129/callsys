@@ -1,0 +1,53 @@
+# launchs に自動デプロイする workflow(ビルド: Dockerfile)。
+# どのリポジトリに置いても動く(イメージの名前は、下で、そのリポジトリの持ち主から作る)。
+#
+# 使う前に:
+#   1. リポジトリの Settings > Secrets and variables > Actions に、次の 2 つを登録する。
+#        LAUNCHS_URL    https://www.launchs.org
+#        LAUNCHS_TOKEN  この deploy の「自動デプロイ(webhook)」で発行したトークン
+#   2. 最初の実行のあと、ghcr.io のパッケージ「launchs-2e208dc5-9522-4ae3-ad7c-3ab0bc0f7038」を、公開(Public)にする。
+#        (GitHub のパッケージは、最初は非公開。launchs は、非公開のイメージを取得できない)
+name: Deploy to launchs
+
+# 動くとき: main ブランチへの push(自動)と、Actions タブの「Run workflow」(手動)。
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: イメージの名前を決める
+        id: image
+        # ghcr.io は小文字だけ。deploy ごとに違う名前にして、他のものと重ならないようにする。
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/launchs-2e208dc5-9522-4ae3-ad7c-3ab0bc0f7038" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      - name: イメージを作って push する
+        uses: docker/build-push-action@v6
+        with:
+          context: server
+          push: true
+          # 毎回違うタグ(コミットの ID)にする。latest だけだと、変わったと判断できない。
+          tags: ${{ steps.image.outputs.name }}:${{ github.sha }}
+      - name: launchs に反映
+        run: |
+          # 失敗したとき、原因が分かるよう、HTTP の番号と、返事の中身を出す(401: トークン、403: アクセスの制限、409: 反映中)。
+          status=$(curl -sS --max-time 30 -o response.txt -w "%{http_code}" -X POST "${{ secrets.LAUNCHS_URL }}/hooks/deploy" \
+            -H "X-Launchs-Token: ${{ secrets.LAUNCHS_TOKEN }}" \
+            -d "{\"imageRef\":\"${{ steps.image.outputs.name }}:${{ github.sha }}\"}")
+          echo "HTTP $status"
+          cat response.txt
+          echo
+          case "$status" in 2*) ;; *) exit 1 ;; esac
