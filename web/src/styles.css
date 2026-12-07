@@ -232,6 +232,16 @@ textarea { resize: vertical; min-height: 96px; line-height: 1.6; }
 .toilet-name { font-weight: 800; }
 .toilet-since { font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .chip.toilet { background: var(--chalk); color: var(--chalk-ink); }
+/* アプリにして使ってください(学生がスマホのブラウザで開いたとき) */
+.app-required { padding-top: max(32px, env(safe-area-inset-top)); }
+.app-required-head { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+.app-required-head img { border-radius: 16px; box-shadow: 0 6px 18px rgb(0 0 0 / .12); }
+.app-required-head h1 { font-size: 1.35rem; font-weight: 900; }
+.app-required-head p { color: var(--muted); line-height: 1.7; text-align: left; }
+.app-steps { display: flex; flex-direction: column; gap: 12px; padding: 16px; background: var(--surface); border: 2px solid var(--board); border-radius: var(--radius); }
+.app-steps h2 { font-size: 1.05rem; font-weight: 900; }
+.app-step-list { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 10px; line-height: 1.6; }
+.share-icon { display: inline-block; width: 22px; height: 22px; vertical-align: -5px; color: #0a84ff; }
 .bullets { margin: 0; padding-left: 1.2em; list-style: disc; display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: .92rem; }
 
 .empty { padding: 32px 8px; text-align: center; color: var(--muted); display: flex; flex-direction: column; gap: 12px; }
