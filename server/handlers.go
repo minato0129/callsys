@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -60,6 +61,7 @@ func (app *App) routes(e *echo.Echo) {
 	api.DELETE("/rooms/:id/enrollment", app.handleLeave, login, student)
 	api.POST("/rooms/:id/toilet", app.handleToiletGo, login, student)
 	api.DELETE("/rooms/:id/toilet", app.handleToiletBack, login, student)
+	api.DELETE("/rooms/:id/toilet/:studentId", app.handleToiletClear, login, teacher)
 	api.GET("/my/rooms", app.handleMyRooms, login, student)
 	api.POST("/rooms/:id/calls", app.handleCreateCall, login, student)
 	api.DELETE("/rooms/:id/calls/mine", app.handleCancelCall, login, student)
@@ -678,6 +680,24 @@ func (app *App) handleToiletBack(c echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
+// DELETE /api/rooms/:id/toilet/:studentId 先生が学生のトイレ中を解除する(「戻りました」の押し忘れ用)。
+// 作った先生・担当の先生ができる。学生の画面もすぐ元に戻る
+func (app *App) handleToiletClear(c echo.Context) error {
+	room, err := app.staffRoom(c)
+	if err != nil {
+		return err
+	}
+	studentID := pathParam(c, "studentId")
+	if studentID == "" { // 空だと全員分を解除してしまうので受け付けない
+		return echo.NewHTTPError(http.StatusBadRequest, "学生を指定してください")
+	}
+	if err := app.store.ClearToilet(c.Request().Context(), room.ID, studentID); err != nil {
+		return err
+	}
+	app.hub.publish(room.ID)
+	return c.NoContent(http.StatusNoContent)
+}
+
 // ---------- student ----------
 
 // POST /api/join QR から授業に参加する。
@@ -894,7 +914,7 @@ func (app *App) handleRemoveRoomTeacher(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	target := c.Param("userId")
+	target := pathParam(c, "userId")
 	if !room.IsOwner && target != currentUser(c).ID {
 		return echo.NewHTTPError(http.StatusForbidden, "ほかの先生を外せるのは、ルームを作った先生だけです")
 	}
@@ -970,4 +990,14 @@ func (app *App) handleAcceptInvite(c echo.Context) error {
 		}
 	}
 	return c.JSON(http.StatusOK, app.withOpen(room))
+}
+
+// URL のパスの値を、%3A などをもとに戻して返す。ユーザー ID は「dev:...@...」のように「:」「@」を含み、
+// 画面からは encodeURIComponent で送るが、Echo の c.Param はもとに戻さないため
+func pathParam(c echo.Context, name string) string {
+	v := c.Param(name)
+	if u, err := url.PathUnescape(v); err == nil {
+		return u
+	}
+	return v
 }

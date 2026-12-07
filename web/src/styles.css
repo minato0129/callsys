@@ -226,7 +226,8 @@ textarea { resize: vertical; min-height: 96px; line-height: 1.6; }
 .toilet-row.active { border: 2px solid var(--chalk); background: color-mix(in srgb, var(--chalk) 16%, var(--surface)); color: var(--ink); font-weight: 700; }
 .toilet-row-more { margin-left: auto; font-size: 1.3rem; color: var(--muted); }
 .toilet-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); }
-.toilet-list li { display: flex; flex-direction: column; padding: 10px 14px; }
+.toilet-list li { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
+.toilet-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .toilet-list li + li { border-top: 1px solid var(--line); }
 .toilet-name { font-weight: 800; }
 .toilet-since { font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }

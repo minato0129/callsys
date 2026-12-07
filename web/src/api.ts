@@ -126,6 +126,9 @@ export const api = {
   // トイレ: 行ってきます(先生に通知)/ 戻りました
   toiletGo: (roomId: string) => request<void>('POST', `/api/rooms/${roomId}/toilet`),
   toiletBack: (roomId: string) => request<void>('DELETE', `/api/rooms/${roomId}/toilet`),
+  // 先生が学生のトイレ中を解除する(「戻りました」の押し忘れ用)
+  clearToilet: (roomId: string, studentId: string) =>
+    request<void>('DELETE', `/api/rooms/${roomId}/toilet/${encodeURIComponent(studentId)}`),
   myRooms: () => request<{ rooms: Room[]; current: Room | null }>('GET', '/api/my/rooms'),
   call: (roomId: string, type: CallType) => request<void>('POST', `/api/rooms/${roomId}/calls`, { type }),
   cancelCall: (roomId: string) => request<void>('DELETE', `/api/rooms/${roomId}/calls/mine`),

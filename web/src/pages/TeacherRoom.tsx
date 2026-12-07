@@ -34,6 +34,14 @@ export default function TeacherRoom() {
   const [memo, setMemo] = useState('')
   const [sheet, setSheet] = useState<'none' | 'menu' | 'edit' | 'qr' | 'open-conflict' | 'teachers' | 'toilet'>('none')
   const [openConflict, setOpenConflict] = useState<OpenConflict | null>(null)
+  const [clearing, setClearing] = useState('')
+  const [toiletError, setToiletError] = useState('')
+  // 学生のトイレ中を解除する。一覧は列の更新(SSE)で消える
+  const clearToilet = async (studentId: string) => {
+    setToiletError('')
+    setClearing(studentId)
+    try { await api.clearToilet(id, studentId); await load() } catch (e) { setToiletError((e as Error).message) } finally { setClearing('') }
+  }
   const [switching, setSwitching] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -278,14 +286,24 @@ export default function TeacherRoom() {
           {queue.toilet.length === 0 ? (
             <p className="muted">今はいません。</p>
           ) : (
-            <ul className="toilet-list">
-              {queue.toilet.map((t) => (
-                <li key={t.studentId}>
-                  <span className="toilet-name">{t.studentName}</span>
-                  <span className="toilet-since">{new Date(t.since).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })} から・{elapsed(t.since, now)}</span>
-                </li>
-              ))}
-            </ul>
+            <div className="stack-tight">
+              <ul className="toilet-list">
+                {queue.toilet.map((t) => (
+                  <li key={t.studentId}>
+                    <span className="toilet-main">
+                      <span className="toilet-name">{t.studentName}</span>
+                      <span className="toilet-since">{new Date(t.since).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })} から・{elapsed(t.since, now)}</span>
+                    </span>
+                    {/* 戻ってきたのに「戻りました」を押し忘れている学生を、先生が戻す */}
+                    <button type="button" className="btn small" disabled={clearing === t.studentId} onClick={() => void clearToilet(t.studentId)}>
+                      戻った
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <p className="hint">戻ってきたのに「戻りました」を押し忘れている学生は、「戻った」で戻せます。</p>
+              <ErrorText error={toiletError} />
+            </div>
           )}
         </Sheet>
       )}
