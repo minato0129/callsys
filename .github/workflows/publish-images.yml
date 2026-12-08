@@ -1,0 +1,67 @@
+# server と web のイメージをビルドして、ghcr.io に置く(launchs でのデプロイ用)。
+#
+#   ghcr.io/<オーナー>/callsys-server:sha-xxxxxxx   (Go の API)
+#   ghcr.io/<オーナー>/callsys-web:sha-xxxxxxx      (React の静的配信)
+#
+# タグは、コミットごとに違う `sha-…` を付ける。launchs は、同じタグ(latest など)のままだと、
+# 更新と判断しないため。`latest` も付けるが、デプロイには `sha-…` を使うこと。
+#
+# 注意: ghcr.io のパッケージは、最初は非公開になる。launchs は公開のイメージしか取れないので、
+#       初回のあと、GitHub の「Packages → callsys-server / callsys-web → Package settings →
+#       Change visibility → Public」で、公開に変える(1 回だけ)。
+name: publish-images
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish-images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: server
+            context: ./server
+          - name: web
+            context: ./web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # イメージ名は、小文字にする必要がある(metadata-action が、自動で小文字にする)
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/callsys-${{ matrix.name }}
+          tags: |
+            type=sha,format=short
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          target: prod
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
