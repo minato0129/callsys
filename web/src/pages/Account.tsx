@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { useApp } from '../app-context'
-import { Header, InstallCard, LogoutButton, PushSettings, TabBar } from '../components'
+import { Header, InstallCard, LogoutButton, PushSettings, SurveyCard, TabBar } from '../components'
 
 // アカウント: 名前・通知の設定・ログアウト
 export default function Account() {
@@ -23,6 +23,7 @@ export default function Account() {
           </div>
         </section>
         <PushSettings />
+        <SurveyCard variant="account" />
         {teacher && (
           <section className="group">
             <div className="group-body">

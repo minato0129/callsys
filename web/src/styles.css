@@ -184,6 +184,9 @@ textarea { resize: vertical; min-height: 96px; line-height: 1.6; }
 .banner > p { flex: 1; font-size: .88rem; font-weight: 600; min-width: 0; }
 .banner.tall > p { font-weight: 400; }
 .banner-error { flex-basis: 100%; }
+.survey-card > p { min-width: 60%; }
+.survey-actions { display: flex; gap: 8px; margin-left: auto; }
+a.btn { text-decoration: none; }
 
 /* 参加: 同じ時間帯の授業に参加しているとき */
 .page-title { font-size: 1.25rem; font-weight: 900; line-height: 1.4; }

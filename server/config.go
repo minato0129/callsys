@@ -30,7 +30,9 @@ type Config struct {
 	VapidPublic      string
 	VapidPrivate     string
 	VapidSubject     string
-	ForceOpen        bool // true なら時間割に関係なく全ルームを開いている扱いにする(開発用)
+	ForceOpen        bool   // true なら時間割に関係なく全ルームを開いている扱いにする(開発用)
+	SurveyURLStudent string // 学生向け試用アンケートの URL(空なら案内しない)
+	SurveyURLTeacher string // 先生向け試用アンケートの URL(空なら案内しない)
 	RenotifyInterval time.Duration
 	NotifyDelay      time.Duration // 呼び出されてから先生に通知するまでの待ち時間(連打で通知が何度も来ないように)
 	Periods          []Period
@@ -65,7 +67,10 @@ func loadConfig() (*Config, error) {
 		// webpush-go が自動で "mailto:" を付けるので、ここでは外しておく(二重になると Apple に拒否される)
 		VapidSubject: strings.TrimPrefix(env("VAPID_SUBJECT", "admin@example.com"), "mailto:"),
 		ForceOpen:    env("FORCE_OPEN", "false") == "true",
-		Loc:          loc,
+		// 試用アンケート(Google フォームなど)の URL。空ならアンケートの案内を出さない
+		SurveyURLStudent: strings.TrimSpace(os.Getenv("SURVEY_URL_STUDENT")),
+		SurveyURLTeacher: strings.TrimSpace(os.Getenv("SURVEY_URL_TEACHER")),
+		Loc:              loc,
 	}
 	sec, err := strconv.Atoi(env("RENOTIFY_SECONDS", "180"))
 	if err != nil || sec <= 0 {

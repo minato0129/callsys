@@ -261,6 +261,43 @@ export function InstallCard() {
   )
 }
 
+// 試用アンケートの案内。URL が設定されているときだけ出す。
+// variant="home" はホームの上に出すカードで、一度開くか「閉じる」と出なくなる(アカウント画面からはいつでも開ける)
+const SURVEY_SEEN = 'survey-seen'
+export function SurveyCard({ variant }: { variant: 'home' | 'account' }) {
+  const { user, config } = useApp()
+  const url = user?.role === 'TEACHER' ? config?.surveyUrlTeacher : config?.surveyUrlStudent
+  const [seen, setSeen] = useState(() => {
+    try { return localStorage.getItem(SURVEY_SEEN) === url } catch { return false }
+  })
+  if (!url) return null
+  const markSeen = () => {
+    try { localStorage.setItem(SURVEY_SEEN, url) } catch { /* 保存できなくても表示が残るだけ */ }
+    setSeen(true)
+  }
+  if (variant === 'account') {
+    return (
+      <section className="group">
+        <div className="group-body">
+          <a href={url} target="_blank" rel="noopener noreferrer" className="group-row action" onClick={markSeen}>
+            試用アンケートに答える
+          </a>
+        </div>
+      </section>
+    )
+  }
+  if (seen) return null
+  return (
+    <div className="banner tall survey-card">
+      <p><b>試用アンケートにご協力ください</b><br />使ってみた感想を教えてください(3分ほど)。あとからアカウント画面でも開けます。</p>
+      <div className="survey-actions">
+        <button type="button" className="btn small" onClick={markSeen}>閉じる</button>
+        <a href={url} target="_blank" rel="noopener noreferrer" className="btn small primary" onClick={markSeen}>回答する</a>
+      </div>
+    </div>
+  )
+}
+
 export function LogoutButton() {
   const { setUser } = useApp()
   const nav = useNavigate()

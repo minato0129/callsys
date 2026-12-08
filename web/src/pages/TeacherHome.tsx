@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { api, slotLabel, slotLabels, type Room } from '../api'
 import { RoomForm } from '../RoomForm'
 import { useApp } from '../app-context'
-import { ErrorText, Header, IconButton, PushBanner, Sheet, TabBar } from '../components'
+import { ErrorText, Header, IconButton, PushBanner, Sheet, SurveyCard, TabBar } from '../components'
 import { IconHelp, IconPlus } from '../icons'
 
 export default function TeacherHome() {
@@ -28,6 +28,7 @@ export default function TeacherHome() {
         </>} />
       <main className="page page-wide stack with-tabbar">
         <PushBanner text="呼び出されたときに通知を受け取る" />
+        <SurveyCard variant="home" />
 
         {live.length > 0 && (
           <div className="live-grid">

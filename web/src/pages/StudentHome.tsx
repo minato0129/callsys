@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { api, slotLabels, type Room } from '../api'
 import { useApp } from '../app-context'
-import { ErrorText, Header, InstallCard, PushBanner } from '../components'
+import { ErrorText, Header, InstallCard, PushBanner, SurveyCard } from '../components'
 import { IconScan, IconUser } from '../icons'
 
 export default function StudentHome() {
@@ -29,6 +29,7 @@ export default function StudentHome() {
         actions={<Link to="/account" className="icon-btn" aria-label="アカウント"><IconUser /></Link>} />
       <main className="page stack with-actionbar">
         <InstallCard />
+        <SurveyCard variant="home" />
         <PushBanner text="自分の番が近づいたら通知を受け取る" />
 
         {data && data.rooms.length === 0 && (
