@@ -181,6 +181,8 @@ func (app *App) handleConfig(c echo.Context) error {
 		"devLoginNeedsPassword": app.cfg.DevLoginPassword != "",
 		"vapidPublicKey":        app.cfg.VapidPublic,
 		"periods":               app.cfg.Periods,
+		"surveyUrlStudent":      app.cfg.SurveyURLStudent,
+		"surveyUrlTeacher":      app.cfg.SurveyURLTeacher,
 	})
 }
 

@@ -9,6 +9,8 @@ export interface AppConfig {
   devLoginNeedsPassword: boolean // 開発用ログインにパスワードが要るか
   vapidPublicKey: string
   periods: Period[]
+  surveyUrlStudent: string // 試用アンケートの URL(空なら案内しない)
+  surveyUrlTeacher: string
 }
 
 export interface Room {

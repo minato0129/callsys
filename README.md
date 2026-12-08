@@ -117,6 +117,7 @@ iPhone の注意点:
 | `FORCE_OPEN` | `false` | `true` なら時間割を無視して全ルームを授業中扱い(開発用) |
 | `RENOTIFY_SECONDS` | `180` | 先生への再通知間隔 |
 | `NOTIFY_DELAY_SECONDS` | `5` | 呼び出されてから先生に通知するまでの待ち時間。呼び出し・取り消しを連打されても、通知は1回だけ |
+| `SURVEY_URL_STUDENT` / `SURVEY_URL_TEACHER` | - | 試用アンケートの URL。設定するとホームにアンケートの案内(閉じると出なくなる)、アカウント画面に「試用アンケートに答える」が出る。フォームは `docs/survey/create-forms.gs` を [Apps Script](https://script.google.com) に貼って実行すると作れる |
 | `PERIODS` | `1=09:15-10:45,…,6=18:45-20:15` | 時限の時間割(JST)。形式は `時限=開始-終了` をカンマ区切り |
 | `MYSQL_ROOT_PASSWORD` / `MYSQL_PASSWORD` | `root` / `callsys` | DB のパスワード |
 
