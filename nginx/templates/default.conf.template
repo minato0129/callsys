@@ -14,19 +14,19 @@ map $http_x_forwarded_proto $forwarded_proto {
     ''      $scheme;
 }
 
-upstream api {
-    server ${API_UPSTREAM};
-    keepalive 16;
-}
-
-upstream web {
-    server ${WEB_UPSTREAM};
-}
+# server・web の場所(IP アドレス)は、起動時に1回だけでなく、Docker の DNS に毎回問い合わせる。
+# upstream に固定で書くと、nginx の起動時に調べた IP を使い続けるので、
+# 「docker compose up -d --build」で server・web だけ作り直されると(IP が変わる)502 になる
+resolver 127.0.0.11 valid=10s ipv6=off;
 
 server {
     listen 80;
     server_name _;
     client_max_body_size 1m;
+
+    # proxy_pass に変数を使うと、そのたびに上の resolver で名前を引き直す
+    set $api_upstream http://${API_UPSTREAM};
+    set $web_upstream http://${WEB_UPSTREAM};
 
     proxy_http_version 1.1;
     proxy_set_header Host              $host;
@@ -38,17 +38,17 @@ server {
 
     # SSE(リアルタイム更新)はバッファさせず、長時間つなぎっぱなしにする
     location ~ ^/api/rooms/[^/]+/events$ {
-        proxy_pass http://api;
+        proxy_pass $api_upstream;
         proxy_buffering off;
         proxy_cache off;
         proxy_read_timeout 1h;
     }
 
-    location /api/  { proxy_pass http://api; }
-    location /auth/ { proxy_pass http://api; }
+    location /api/  { proxy_pass $api_upstream; }
+    location /auth/ { proxy_pass $api_upstream; }
 
     location / {
-        proxy_pass http://web;
+        proxy_pass $web_upstream;
         proxy_read_timeout 1h; # HMR の WebSocket を切らないため
     }
 }

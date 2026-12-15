@@ -3,8 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"log"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -54,6 +58,16 @@ func (h *Hub) publish(roomID string) {
 	}
 }
 
+// 接続直後に送る 2KB の空コメント(":" + 空白 2048 個 + 空行)
+var ssePadding = func() []byte {
+	b := make([]byte, 0, 2051)
+	b = append(b, ':')
+	for i := 0; i < 2048; i++ {
+		b = append(b, ' ')
+	}
+	return append(b, '\n', '\n')
+}()
+
 // GET /api/rooms/:id/events
 func (app *App) handleEvents(c echo.Context) error {
 	room, err := app.memberRoom(c)
@@ -62,16 +76,20 @@ func (app *App) handleEvents(c echo.Context) error {
 	}
 	w := c.Response()
 	w.Header().Set(echo.HeaderContentType, "text/event-stream")
-	w.Header().Set(echo.HeaderCacheControl, "no-cache")
+	// no-transform: Cloudflare などが圧縮のために溜め込まないようにする
+	w.Header().Set(echo.HeaderCacheControl, "no-cache, no-transform")
 	w.Header().Set("X-Accel-Buffering", "no") // nginx にバッファさせない
 	w.WriteHeader(http.StatusOK)
 
 	ch := app.hub.subscribe(room.ID)
 	defer app.hub.unsubscribe(room.ID, ch)
 
-	_, _ = w.Write([]byte("event: queue\ndata: {}\n\n"))
+	// 一部のプロキシは最初に一定量が溜まるまで送らないので、2KB のコメントで押し出す
+	_, _ = w.Write(ssePadding)
+	_, _ = w.Write([]byte("retry: 3000\nevent: queue\ndata: {}\n\n"))
 	w.Flush()
-	heartbeat := time.NewTicker(25 * time.Second)
+	// クライアントが「接続が生きている」と分かるよう、コメントではなくイベントとして送る
+	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
 	for {
 		select {
@@ -80,7 +98,7 @@ func (app *App) handleEvents(c echo.Context) error {
 		case <-ch:
 			_, _ = w.Write([]byte("event: queue\ndata: {}\n\n"))
 		case <-heartbeat.C:
-			_, _ = w.Write([]byte(": ping\n\n"))
+			_, _ = w.Write([]byte("event: ping\ndata: {}\n\n"))
 		}
 		w.Flush()
 	}
@@ -92,7 +110,7 @@ type Notification struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
 	URL   string `json:"url"`
-	Kind  string `json:"kind"` // teacher-call / your-turn
+	Kind  string `json:"kind"` // teacher-call / your-turn / test
 }
 
 type Pusher struct {
@@ -102,6 +120,7 @@ type Pusher struct {
 
 func (p *Pusher) enabled() bool { return p.cfg.VapidPublic != "" && p.cfg.VapidPrivate != "" }
 
+// 非同期で送る(通常の通知用)
 func (p *Pusher) Send(userID string, n Notification) {
 	if !p.enabled() {
 		log.Printf("[push disabled] to=%s %s: %s", userID, n.Title, n.Body)
@@ -110,42 +129,90 @@ func (p *Pusher) Send(userID string, n Notification) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		subs, err := p.store.PushSubs(ctx, userID)
-		if err != nil {
-			log.Printf("push: list subs: %v", err)
-			return
-		}
-		payload, _ := json.Marshal(n)
-		for _, s := range subs {
-			resp, err := webpush.SendNotificationWithContext(ctx, payload, &webpush.Subscription{
-				Endpoint: s.Endpoint,
-				Keys:     webpush.Keys{P256dh: s.P256dh, Auth: s.Auth},
-			}, &webpush.Options{
-				Subscriber:      p.cfg.VapidSubject,
-				VAPIDPublicKey:  p.cfg.VapidPublic,
-				VAPIDPrivateKey: p.cfg.VapidPrivate,
-				TTL:             120,
-				Urgency:         webpush.UrgencyHigh,
-			})
-			if err != nil {
-				log.Printf("push: send: %v", err)
-				continue
-			}
-			resp.Body.Close()
-			// 購読が無効になっていたら消す
-			if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
-				_ = p.store.DeletePushSub(ctx, s.Endpoint)
-			} else if resp.StatusCode >= 300 {
-				log.Printf("push: status %d for %s", resp.StatusCode, userID)
-			}
-		}
+		_, _ = p.SendSync(ctx, userID, n)
 	}()
+}
+
+type PushResult struct {
+	Sent    int      `json:"sent"`
+	Failed  int      `json:"failed"`
+	Removed int      `json:"removed"` // 無効になっていて削除した登録
+	Errors  []string `json:"errors"`
+}
+
+// VAPID 鍵を変えたあと、古い鍵で登録された端末に送ったときの応答
+//
+//	Google: 403 "the VAPID credentials in the authorization header do not correspond to ..."
+//	Apple:  400 {"reason":"VapidPkHashMismatch"}
+func vapidMismatch(status int, body []byte) bool {
+	b := string(body)
+	return (status == http.StatusForbidden && strings.Contains(b, "do not correspond")) ||
+		(status == http.StatusBadRequest && strings.Contains(b, "VapidPkHashMismatch"))
+}
+
+// 登録済みの全端末に送り、結果を返す。結果はすべてログに出す
+func (p *Pusher) SendSync(ctx context.Context, userID string, n Notification) (*PushResult, error) {
+	subs, err := p.store.PushSubs(ctx, userID)
+	if err != nil {
+		log.Printf("push: list subs: %v", err)
+		return nil, err
+	}
+	res := &PushResult{Errors: []string{}}
+	if len(subs) == 0 {
+		log.Printf("push: to=%s kind=%s 登録された端末がありません", userID, n.Kind)
+		return res, nil
+	}
+	payload, _ := json.Marshal(n)
+	for _, s := range subs {
+		host := s.Endpoint
+		if u, err := url.Parse(s.Endpoint); err == nil {
+			host = u.Host // ログには送信先サービス(fcm / apple / mozilla)だけ出す
+		}
+		resp, err := webpush.SendNotificationWithContext(ctx, payload, &webpush.Subscription{
+			Endpoint: s.Endpoint,
+			Keys:     webpush.Keys{P256dh: s.P256dh, Auth: s.Auth},
+		}, &webpush.Options{
+			Subscriber:      p.cfg.VapidSubject,
+			VAPIDPublicKey:  p.cfg.VapidPublic,
+			VAPIDPrivateKey: p.cfg.VapidPrivate,
+			TTL:             120,
+			Urgency:         webpush.UrgencyHigh,
+		})
+		if err != nil {
+			res.Failed++
+			res.Errors = append(res.Errors, host+": "+err.Error())
+			log.Printf("push: to=%s kind=%s via=%s error: %v", userID, n.Kind, host, err)
+			continue
+		}
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		resp.Body.Close()
+		switch {
+		case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone || vapidMismatch(resp.StatusCode, body):
+			// 端末側で登録が取り消されている(iOS が通知を出さないプッシュを繰り返すと取り消すことがある)、
+			// または今と違う VAPID 鍵で登録されている。どちらも送れないので消す
+			// (アプリを開いたときに、新しい鍵で登録し直される)
+			res.Removed++
+			_ = p.store.DeletePushSub(ctx, s.Endpoint)
+			log.Printf("push: to=%s kind=%s via=%s status=%d 登録が無効なので削除しました", userID, n.Kind, host, resp.StatusCode)
+		case resp.StatusCode >= 300:
+			res.Failed++
+			msg := strings.TrimSpace(string(body))
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %d %s", host, resp.StatusCode, msg))
+			log.Printf("push: to=%s kind=%s via=%s status=%d body=%s", userID, n.Kind, host, resp.StatusCode, msg)
+		default:
+			res.Sent++
+			log.Printf("push: to=%s kind=%s via=%s status=%d ok", userID, n.Kind, host, resp.StatusCode)
+		}
+	}
+	return res, nil
 }
 
 // ================= 通知ロジック =================
 //
 // 先生向け:
-//   - 待機人数が 0→1 になったら通知し、確認済みフラグを false にする
+//   - 待機人数が 0→1 になったら、5 秒後(NOTIFY_DELAY_SECONDS)に通知する。
+//     その間に列が空になったら(取り消し)通知しない。呼び出し・取り消しを連打されても、
+//     列が空になるたびに待ち時間が最初からになるので、通知は最後に呼び出してから5秒後の1回だけ
 //   - 確認済みになるまで 3 分ごと(RENOTIFY_SECONDS)に再通知する
 //   - 先生のアプリが前面に来たら(POST /ack)確認済みにして止める
 //   - 待機人数が 0 になったらリセット
@@ -153,15 +220,18 @@ func (p *Pusher) Send(userID string, n Notification) {
 //   - 先生が先頭の人を「対応済」にしたら、新しく先頭になった人に「次があなたの番です」
 
 type roomNotifyState struct {
-	count int
-	ack   bool
-	timer *time.Timer
+	count  int
+	ack    bool
+	timer  *time.Timer // 再通知
+	first  *time.Timer // 最初の通知(呼び出されてから待ち時間のあと)
+	headID int64       // 今の先頭の呼び出し。入れ替わったら新しい先頭の学生に知らせる
 }
 
 type Notifier struct {
-	app   *App
-	mu    sync.Mutex
-	rooms map[string]*roomNotifyState
+	app        *App
+	mu         sync.Mutex
+	rooms      map[string]*roomNotifyState
+	toiletSent map[string]time.Time // トイレの通知を最後に送った時刻(ルーム|学生)
 }
 
 func newNotifier(app *App) *Notifier {
@@ -198,22 +268,30 @@ func (n *Notifier) QueueChanged(roomID string, reason changeReason) {
 		n.rooms[roomID] = st
 	}
 	prev := st.count
+	prevHead := st.headID
 	st.count = len(calls)
+	st.headID = 0
+	if len(calls) > 0 {
+		st.headID = calls[0].ID
+	}
 	if st.count == 0 {
 		if st.timer != nil {
 			st.timer.Stop()
 		}
+		if st.first != nil {
+			st.first.Stop() // 待ち時間のうちに取り消されたら、先生には通知しない
+		}
 		delete(n.rooms, roomID)
 	} else if prev == 0 {
 		st.ack = false
-		n.scheduleLocked(roomID, st)
+		n.scheduleFirstLocked(roomID, st)
 	}
 	n.mu.Unlock()
 
-	if prev == 0 && len(calls) > 0 {
-		n.notifyTeacher(room, calls[0])
-	}
-	if reason == reasonDone && len(calls) > 0 {
+	// 先頭が入れ替わったら、新しく先頭になった学生に知らせる。
+	// 前の人が「対応済」になったときだけでなく、前の人が取り消したときも。
+	// 空の列に呼び出して最初から先頭のとき(prevHead == 0)は、自分で押した直後なので知らせない
+	if len(calls) > 0 && prevHead != 0 && calls[0].ID != prevHead && reason != reasonCalled {
 		n.app.push.Send(calls[0].StudentID, Notification{
 			Title: room.Subject,
 			Body:  "次があなたの番です。準備をしてください",
@@ -221,6 +299,40 @@ func (n *Notifier) QueueChanged(roomID string, reason changeReason) {
 			Kind:  "your-turn",
 		})
 	}
+}
+
+// 待ち時間のあとに最初の通知を送る。その間に列が空になったら(st が消える)送らない。
+// 先生が画面を開いていても最初の通知は送る(開いている画面で音が鳴る)。再通知は確認済みでなければ続ける
+func (n *Notifier) scheduleFirstLocked(roomID string, st *roomNotifyState) {
+	if st.first != nil {
+		st.first.Stop()
+	}
+	st.first = time.AfterFunc(n.app.cfg.NotifyDelay, func() { n.firstNotify(roomID, st) })
+}
+
+func (n *Notifier) firstNotify(roomID string, st *roomNotifyState) {
+	n.mu.Lock()
+	if n.rooms[roomID] != st || st.count == 0 {
+		n.mu.Unlock()
+		return
+	}
+	st.first = nil
+	if !st.ack {
+		n.scheduleLocked(roomID, st) // ここから再通知の間隔を数える
+	}
+	n.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	calls, err := n.app.store.WaitingCalls(ctx, roomID)
+	if err != nil || len(calls) == 0 {
+		return
+	}
+	room, err := n.app.store.GetRoom(ctx, roomID)
+	if err != nil {
+		return
+	}
+	n.notifyTeacher(room, calls[0])
 }
 
 func (n *Notifier) scheduleLocked(roomID string, st *roomNotifyState) {
@@ -258,12 +370,22 @@ func (n *Notifier) notifyTeacher(room *Room, head CallView) {
 	if head.Type == "CHECK" {
 		label = "課題チェック"
 	}
-	n.app.push.Send(room.OwnerID, Notification{
-		Title: room.Subject + " " + room.ClassName,
-		Body:  head.StudentName + "からの呼び出し(" + label + ")",
-		URL:   "/rooms/" + room.ID,
-		Kind:  "teacher-call",
-	})
+	// ルームを作った先生と、招待された先生の全員に送る
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ids, err := n.app.store.RoomStaffIDs(ctx, room)
+	if err != nil {
+		log.Printf("notifier: %v", err)
+		ids = []string{room.OwnerID}
+	}
+	for _, id := range ids {
+		n.app.push.Send(id, Notification{
+			Title: room.Subject + " " + room.ClassName,
+			Body:  head.StudentName + "からの呼び出し(" + label + ")",
+			URL:   "/rooms/" + room.ID,
+			Kind:  "teacher-call",
+		})
+	}
 }
 
 // 先生のアプリが前面に来たとき
@@ -294,7 +416,7 @@ func (n *Notifier) Restore(ctx context.Context) {
 			continue
 		}
 		// 再起動前に先生が見ていたかは分からないので、確認済み扱いにして再通知はしない
-		n.rooms[id] = &roomNotifyState{count: len(calls), ack: true}
+		n.rooms[id] = &roomNotifyState{count: len(calls), ack: true, headID: calls[0].ID}
 	}
 }
 
@@ -313,7 +435,7 @@ func (n *Notifier) RunCloser(ctx context.Context) {
 			}
 			for _, id := range ids {
 				room, err := n.app.store.GetRoom(ctx, id)
-				if err != nil || n.app.cfg.isOpen(room.DayOfWeek, room.Period, time.Now()) {
+				if err != nil || n.app.cfg.roomOpen(room, time.Now()) {
 					continue
 				}
 				if err := n.app.store.CancelAllWaiting(ctx, id); err == nil {
@@ -321,5 +443,37 @@ func (n *Notifier) RunCloser(ctx context.Context) {
 				}
 			}
 		}
+	}
+}
+
+// 学生がトイレに行ったことを、ルームの先生全員(作った先生・担当の先生)に知らせる。
+// 押し直しで何度も届かないよう、同じ学生は 1 分に 1 回まで
+func (n *Notifier) Toilet(room *Room, studentName string) {
+	key := room.ID + "|" + studentName
+	n.mu.Lock()
+	if n.toiletSent == nil {
+		n.toiletSent = map[string]time.Time{}
+	}
+	if last, ok := n.toiletSent[key]; ok && time.Since(last) < time.Minute {
+		n.mu.Unlock()
+		return
+	}
+	n.toiletSent[key] = time.Now()
+	n.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ids, err := n.app.store.RoomStaffIDs(ctx, room)
+	if err != nil {
+		log.Printf("notifier: %v", err)
+		ids = []string{room.OwnerID}
+	}
+	for _, id := range ids {
+		n.app.push.Send(id, Notification{
+			Title: room.Subject + " " + room.ClassName,
+			Body:  studentName + " さんがトイレに行きました",
+			URL:   "/rooms/" + room.ID,
+			Kind:  "toilet",
+		})
 	}
 }
