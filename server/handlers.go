@@ -45,6 +45,10 @@ func (app *App) routes(e *echo.Echo) {
 	api.GET("/invites/:token", app.handleShowInvite, login)
 	api.POST("/invites/:token", app.handleAcceptInvite, login, teacher)
 	api.POST("/rooms/:id/ack", app.handleAck, login, teacher)
+	// 参加している学生(一覧・出席番号と表示名・授業から外す)
+	api.GET("/rooms/:id/students", app.handleListStudents, login, teacher)
+	api.PATCH("/rooms/:id/students/:studentId", app.handleUpdateStudent, login, teacher)
+	api.DELETE("/rooms/:id/students/:studentId", app.handleKickStudent, login, teacher)
 	api.POST("/rooms/:id/open", app.handleOpenRoom, login, teacher)
 	api.POST("/rooms/:id/close", app.handleCloseRoom, login, teacher)
 	api.GET("/rooms/:id/memos", app.handleListMemos, login, teacher)
@@ -534,13 +538,17 @@ func (app *App) handleMemosCSV(c echo.Context) error {
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte("\xEF\xBB\xBF")) // Excel で文字化けしないよう BOM を付ける
 	cw := csv.NewWriter(w)
-	_ = cw.Write([]string{"授業日", "最終更新", "学籍メール", "氏名", "種別", "メモ"})
+	_ = cw.Write([]string{"授業日", "最終更新", "学籍メール", "出席番号", "氏名", "種別", "メモ"})
 	for _, m := range memos {
 		typ := ""
 		if m.CallType != nil {
 			typ = map[string]string{"QUESTION": "質問", "CHECK": "課題チェック"}[*m.CallType]
 		}
-		_ = cw.Write([]string{m.LessonDate, m.UpdatedAt.In(app.cfg.Loc).Format("2006-01-02 15:04"), m.StudentEmail, m.StudentName, typ, m.Body})
+		number := ""
+		if m.StudentNumber != nil {
+			number = strconv.Itoa(*m.StudentNumber)
+		}
+		_ = cw.Write([]string{m.LessonDate, m.UpdatedAt.In(app.cfg.Loc).Format("2006-01-02 15:04"), m.StudentEmail, number, m.StudentName, typ, m.Body})
 	}
 	cw.Flush()
 	return cw.Error()
@@ -663,7 +671,11 @@ func (app *App) handleToiletGo(c echo.Context) error {
 		app.notifier.QueueChanged(room.ID, reasonCancelled)
 	}
 	if changed {
-		app.notifier.Toilet(room, u.Name)
+		e, err := app.store.GetEnrollment(ctx, room.ID, u.ID)
+		if err != nil {
+			return err
+		}
+		app.notifier.Toilet(room, studentLabel(e.StudentNumber, displayName(*e, u.Name)))
 	}
 	app.hub.publish(room.ID) // 先生の画面の人数を更新させる
 	return c.NoContent(http.StatusNoContent)
@@ -749,6 +761,7 @@ func (app *App) handleJoin(c echo.Context) error {
 	if err := app.store.Enroll(ctx, room.ID, u.ID); err != nil {
 		return err
 	}
+	app.hub.publish(room.ID) // 先生が開いている学生の一覧を更新させる
 	return c.JSON(http.StatusOK, app.withOpen(room))
 }
 
@@ -773,6 +786,7 @@ func (app *App) leave(ctx context.Context, roomID, userID string) error {
 	if cancelled {
 		app.notifier.QueueChanged(roomID, reasonCancelled)
 	}
+	app.hub.publish(roomID) // 先生の学生の一覧と、外された学生の画面を更新させる
 	return nil
 }
 
