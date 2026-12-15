@@ -76,6 +76,9 @@ type Enrollment struct {
 	CreatedAt time.Time `gorm:"type:datetime(3)"`
 	// 「トイレに行ってきます」を押した時刻。「戻りました」・授業の終了で空にする
 	ToiletSince *time.Time `gorm:"type:datetime(3)"`
+	// 先生が付ける出席番号(任意)と表示名(空ならアカウントの名前)。このルームの中だけで使う
+	StudentNumber *int   `gorm:"type:int"`
+	DisplayName   string `gorm:"size:255;not null;default:''"`
 }
 
 type Call struct {
@@ -181,11 +184,12 @@ var allModels = []any{&User{}, &Room{}, &RoomSlot{}, &Enrollment{}, &RoomTeacher
 // ---------- レスポンス用 ----------
 
 type CallView struct {
-	ID          int64     `json:"id"`
-	StudentID   string    `json:"studentId"`
-	StudentName string    `json:"studentName"`
-	Type        string    `json:"type"` // QUESTION / CHECK
-	CreatedAt   time.Time `json:"createdAt"`
+	ID            int64     `json:"id"`
+	StudentID     string    `json:"studentId"`
+	StudentName   string    `json:"studentName"`
+	StudentNumber *int      `json:"studentNumber,omitempty"` // 出席番号(先生の画面用)
+	Type          string    `json:"type"`                    // QUESTION / CHECK
+	CreatedAt     time.Time `json:"createdAt"`
 
 	// 先生の画面用(学生には返さない)
 	Memo       string `json:"memo,omitempty"`       // この授業で書いたメモ(上書きされる)
@@ -195,21 +199,23 @@ type CallView struct {
 
 // トイレに行っている学生(先生の画面のダイアログ用)
 type ToiletView struct {
-	StudentID   string    `json:"studentId"`
-	StudentName string    `json:"studentName"`
-	Since       time.Time `json:"since"`
+	StudentID     string    `json:"studentId"`
+	StudentName   string    `json:"studentName"`
+	StudentNumber *int      `json:"studentNumber,omitempty"`
+	Since         time.Time `json:"since"`
 }
 
 type MemoView struct {
-	ID           int64     `json:"id"`
-	StudentID    string    `json:"studentId"`
-	StudentName  string    `json:"studentName"`
-	StudentEmail string    `json:"studentEmail"`
-	CallType     *string   `json:"callType"`
-	Body         string    `json:"body"`
-	LessonDate   string    `json:"lessonDate"`
-	CreatedAt    time.Time `json:"createdAt"`
-	UpdatedAt    time.Time `json:"updatedAt"`
+	ID            int64     `json:"id"`
+	StudentID     string    `json:"studentId"`
+	StudentName   string    `json:"studentName"`
+	StudentNumber *int      `json:"studentNumber,omitempty"`
+	StudentEmail  string    `json:"studentEmail"`
+	CallType      *string   `json:"callType"`
+	Body          string    `json:"body"`
+	LessonDate    string    `json:"lessonDate"`
+	CreatedAt     time.Time `json:"createdAt"`
+	UpdatedAt     time.Time `json:"updatedAt"`
 }
 
 // フロントから受け取る Push 購読情報(PushSubscription.toJSON() の形)

@@ -381,7 +381,7 @@ func (n *Notifier) notifyTeacher(room *Room, head CallView) {
 	for _, id := range ids {
 		n.app.push.Send(id, Notification{
 			Title: room.Subject + " " + room.ClassName,
-			Body:  head.StudentName + "からの呼び出し(" + label + ")",
+			Body:  studentLabel(head.StudentNumber, head.StudentName) + "からの呼び出し(" + label + ")",
 			URL:   "/rooms/" + room.ID,
 			Kind:  "teacher-call",
 		})
