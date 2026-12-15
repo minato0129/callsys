@@ -65,3 +65,37 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+  # 両方のイメージができたら、launchs に知らせて入れ替える。
+  #   main → 本番      : LAUNCHS_TOKEN_SERVER / LAUNCHS_TOKEN_FRONT
+  #   dev  → ステージング: DEV_LAUNCHS_TOKEN_SERVER / DEV_LAUNCHS_TOKEN_FRONT
+  # LAUNCHS_URL は共通。
+  deploy:
+    needs: publish
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    steps:
+      - name: launchs に反映
+        env:
+          URL: ${{ secrets.LAUNCHS_URL }}
+          PROD_SERVER: ${{ secrets.LAUNCHS_TOKEN_SERVER }}
+          PROD_WEB: ${{ secrets.LAUNCHS_TOKEN_FRONT }}
+          DEV_SERVER: ${{ secrets.DEV_LAUNCHS_TOKEN_SERVER }}
+          DEV_WEB: ${{ secrets.DEV_LAUNCHS_TOKEN_FRONT }}
+        run: |
+          case "$GITHUB_REF_NAME" in
+            main) SERVER="$PROD_SERVER"; WEB="$PROD_WEB" ;;
+            dev)  SERVER="$DEV_SERVER";  WEB="$DEV_WEB" ;;
+            *) echo "反映しないブランチです"; exit 1 ;;
+          esac
+          # どれかが未登録なら、片方だけ更新しないよう、何もせずに止める。
+          if [ -z "$URL" ] || [ -z "$SERVER" ] || [ -z "$WEB" ]; then
+            echo "secrets が足りません"; exit 1
+          fi
+          tag="sha-${GITHUB_SHA::7}"
+          for token in "$SERVER" "$WEB"; do
+            status=$(curl -sS --max-time 30 -o res.txt -w "%{http_code}" -X POST "$URL/hooks/deploy" \
+              -H "X-Launchs-Token: $token" -d "{\"tag\":\"$tag\"}")
+            echo "HTTP $status"; cat res.txt; echo
+            case "$status" in 2*) ;; *) exit 1 ;; esac
+          done
