@@ -65,3 +65,28 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+  # 両方のイメージができたら、launchs に知らせて入れ替える(main だけ)。
+  # secrets: LAUNCHS_URL / LAUNCHS_TOKEN_SERVER / LAUNCHS_TOKEN_WEB
+  deploy:
+    needs: publish
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: launchs に反映
+        env:
+          URL: ${{ secrets.LAUNCHS_URL }}
+          SERVER: ${{ secrets.LAUNCHS_TOKEN_SERVER }}
+          WEB: ${{ secrets.LAUNCHS_TOKEN_WEB }}
+        run: |
+          # どちらかが未登録なら、片方だけ更新しないよう、何もせずに止める。
+          if [ -z "$URL" ] || [ -z "$SERVER" ] || [ -z "$WEB" ]; then
+            echo "secrets が足りません"; exit 1
+          fi
+          tag="sha-${GITHUB_SHA::7}"
+          for token in "$SERVER" "$WEB"; do
+            status=$(curl -sS --max-time 30 -o res.txt -w "%{http_code}" -X POST "$URL/hooks/deploy" \
+              -H "X-Launchs-Token: $token" -d "{\"tag\":\"$tag\"}")
+            echo "HTTP $status"; cat res.txt; echo
+            case "$status" in 2*) ;; *) exit 1 ;; esac
+          done
