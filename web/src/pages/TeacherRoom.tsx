@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { QRCodeSVG } from 'qrcode.react'
-import { api, ApiError, CALL_LABEL, slotLabel, type Call, type OpenConflict, type Room, type TeacherQueue } from '../api'
+import { api, ApiError, CALL_LABEL, slotLabel, studentLabel, type Call, type OpenConflict, type Room, type TeacherQueue } from '../api'
 import { useNow, useRoomEvents } from '../app-context'
 import { elapsed, ErrorText, Header, IconButton, MenuSheet, PushBanner, Sheet, TabBar, TypeBadge } from '../components'
 import { IconClose, IconEdit, IconMore, IconQR, IconToilet, IconTrash, IconUsers } from '../icons'
 import { RoomTeachersSheet } from './RoomTeachersSheet'
+import { RoomStudentsSheet } from './RoomStudentsSheet'
 import { RoomForm } from '../RoomForm'
 import { copyText } from '../clipboard'
 import { chime, onForegroundPush } from '../push'
@@ -32,7 +33,7 @@ export default function TeacherRoom() {
   const [queue, setQueue] = useState<TeacherQueue | null>(null)
   const [selected, setSelected] = useState<Call | null>(null)
   const [memo, setMemo] = useState('')
-  const [sheet, setSheet] = useState<'none' | 'menu' | 'edit' | 'qr' | 'open-conflict' | 'teachers' | 'toilet'>('none')
+  const [sheet, setSheet] = useState<'none' | 'menu' | 'edit' | 'qr' | 'open-conflict' | 'teachers' | 'students' | 'toilet'>('none')
   const [openConflict, setOpenConflict] = useState<OpenConflict | null>(null)
   const [clearing, setClearing] = useState('')
   const [toiletError, setToiletError] = useState('')
@@ -145,7 +146,7 @@ export default function TeacherRoom() {
                 <CallChips c={head} showMemoChip={false} showType={false} />
                 <span className="board-time">{elapsed(head.createdAt, now)}</span>
               </div>
-              <p className="board-name">{head.studentName}</p>
+              <p className="board-name">{studentLabel(head.studentName, head.studentNumber)}</p>
               {head.memo && <p className="board-memo">{head.memo}</p>}
               <button type="button" className="btn board-btn" onClick={() => openCall(head)}>対応する</button>
             </section>
@@ -158,7 +159,7 @@ export default function TeacherRoom() {
           {next && (
             <button type="button" className={`next-row ${typeClass(next)}`} onClick={() => openCall(next)}>
               <span className="next-label">次</span>
-              <span className="next-name">{next.studentName}</span>
+              <span className="next-name">{studentLabel(next.studentName, next.studentNumber)}</span>
               <CallChips c={next} />
               <span className="next-time">{elapsed(next.createdAt, now)}</span>
             </button>
@@ -199,6 +200,12 @@ export default function TeacherRoom() {
             </button>
           )}
 
+          <button type="button" className="toilet-row" onClick={() => setSheet('students')}>
+            <IconUsers />
+            <span>参加している学生</span>
+            <span className="toilet-row-more" aria-hidden>›</span>
+          </button>
+
           {/* PC だけ: 参加用の QR を横に出しておく。プロジェクターに映すときは「大きく表示」 */}
           <section className="qr-card desktop-only" aria-label="参加用の QR コード">
             <QRCodeSVG value={joinUrl} size={168} marginSize={1} className="qr-card-code" />
@@ -220,7 +227,7 @@ export default function TeacherRoom() {
       <TabBar desktopOnly />
 
       {selected && (
-        <Sheet title={selected.studentName} onClose={closeCall}>
+        <Sheet title={studentLabel(selected.studentName, selected.studentNumber)} onClose={closeCall}>
           <div className="stack">
             <p className="sheet-meta"><CallChips c={selected} showMemoChip={false} /><span>{elapsed(selected.createdAt, now)}待ち</span></p>
             <label>{selected.memo ? 'この授業のメモ(書き換えると上書きされます)' : 'メモ(任意)'}
@@ -260,6 +267,7 @@ export default function TeacherRoom() {
         ]} />
       )}
       {sheet === 'teachers' && room && <RoomTeachersSheet room={room} onClose={closeSheet} />}
+      {sheet === 'students' && <RoomStudentsSheet roomId={id} version={queue} onClose={closeSheet} onChanged={load} />}
 
       {sheet === 'edit' && room && (
         <Sheet title="ルームを変更" onClose={closeSheet}>
@@ -291,7 +299,7 @@ export default function TeacherRoom() {
                 {queue.toilet.map((t) => (
                   <li key={t.studentId}>
                     <span className="toilet-main">
-                      <span className="toilet-name">{t.studentName}</span>
+                      <span className="toilet-name">{studentLabel(t.studentName, t.studentNumber)}</span>
                       <span className="toilet-since">{new Date(t.since).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })} から・{elapsed(t.since, now)}</span>
                     </span>
                     {/* 戻ってきたのに「戻りました」を押し忘れている学生を、先生が戻す */}

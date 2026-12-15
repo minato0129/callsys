@@ -37,6 +37,7 @@ export interface Call {
   id: number
   studentId: string
   studentName: string
+  studentNumber?: number // 出席番号(付けた学生だけ)
   type: CallType
   createdAt: string
   memo?: string       // この授業で書いたメモ(先生の画面のみ)。対応済で上書きされる
@@ -44,7 +45,11 @@ export interface Call {
   inToilet?: boolean  // 呼び出したあとトイレに行っている(先生の画面のみ)
 }
 // トイレに行っている学生
-export interface ToiletEntry { studentId: string; studentName: string; since: string }
+export interface ToiletEntry { studentId: string; studentName: string; studentNumber?: number; since: string }
+// 授業に参加している学生(name は先生が変えた表示名、なければアカウントの名前)
+export interface Student { id: string; name: string; originalName: string; email: string; number: number | null }
+// 出席番号を前に付けた名前
+export const studentLabel = (name: string, number?: number | null) => (number ? `${number}.${name}` : name)
 export interface TeacherQueue { counts: Counts; head: Call[]; isOpen: boolean; toilet: ToiletEntry[]; serverTime: string }
 export interface StudentQueue {
   counts: Counts; position: number; myType: CallType | ''; isOpen: boolean
@@ -55,6 +60,7 @@ export interface Memo {
   id: number
   studentId: string
   studentName: string
+  studentNumber?: number
   studentEmail: string
   callType: CallType | null
   body: string
@@ -104,6 +110,12 @@ export const api = {
   // replace: ほかのルームが授業中なら、そちらを終了してから開始する
   openRoom: (roomId: string, replace = false) => request<Room>('POST', `/api/rooms/${roomId}/open`, { replace }),
   closeRoom: (roomId: string) => request<Room>('POST', `/api/rooms/${roomId}/close`),
+  // 参加している学生
+  students: (roomId: string) => request<Student[]>('GET', `/api/rooms/${roomId}/students`),
+  updateStudent: (roomId: string, studentId: string, number: number | null, displayName: string) =>
+    request<void>('PATCH', `/api/rooms/${roomId}/students/${encodeURIComponent(studentId)}`, { number, displayName }),
+  kickStudent: (roomId: string, studentId: string) =>
+    request<void>('DELETE', `/api/rooms/${roomId}/students/${encodeURIComponent(studentId)}`),
   // 担当の先生(招待)
   roomTeachers: (roomId: string) => request<RoomTeachers>('GET', `/api/rooms/${roomId}/teachers`),
   removeRoomTeacher: (roomId: string, userId: string) =>

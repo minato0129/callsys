@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, CALL_LABEL, type Memo, type Room } from '../api'
+import { api, CALL_LABEL, studentLabel, type Memo, type Room } from '../api'
 import { ErrorText, Header, TabBar } from '../components'
 import { IconDownload } from '../icons'
 
@@ -48,7 +48,7 @@ export default function Memos() {
             {memos.map((m) => (
               <li key={m.id} className="memo">
                 <div className="memo-head">
-                  <span className="memo-name">{m.studentName}</span>
+                  <span className="memo-name">{studentLabel(m.studentName, m.studentNumber)}</span>
                   <span className="memo-time">{new Date(m.updatedAt).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}</span>
                 </div>
                 <p className="memo-body">{m.body}</p>

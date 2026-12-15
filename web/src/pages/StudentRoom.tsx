@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, CALL_LABEL, slotLabel, type CallType, type Room, type StudentQueue } from '../api'
+import { api, ApiError, CALL_LABEL, slotLabel, type CallType, type Room, type StudentQueue } from '../api'
 import { useRoomEvents } from '../app-context'
 import { ErrorText, Header, IconButton, MenuSheet, PushBanner, Sheet, TypeBadge } from '../components'
 import { IconCheck, IconLeave, IconMore, IconQuestion, IconToilet, IconUser } from '../icons'
@@ -17,12 +17,23 @@ export default function StudentRoom() {
   const [sheet, setSheet] = useState<'menu' | 'leave' | 'cancel' | 'toilet' | null>(null)
   const nav = useNavigate()
 
+  const removed = useRef(false)
   const load = useCallback(async () => {
     try {
       setQueue(await api.studentQueue(id))
       setLoadError('')
-    } catch (e) { setLoadError((e as Error).message) }
-  }, [id])
+    } catch (e) {
+      // 先生に授業から外された(または、ほかの画面で抜けた): ホームに戻る
+      if (e instanceof ApiError && e.status === 403) {
+        if (removed.current) return
+        removed.current = true
+        alert('この授業の参加が解除されました')
+        nav('/', { replace: true })
+        return
+      }
+      setLoadError((e as Error).message)
+    }
+  }, [id, nav])
 
   useEffect(() => { api.room(id).then(setRoom).catch((e) => setError(e.message)) }, [id])
   useRoomEvents(id, load)

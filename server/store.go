@@ -413,7 +413,7 @@ func (s *Store) ToiletList(ctx context.Context, roomID string) ([]ToiletView, er
 		Order("toilet_since").Find(&es).Error
 	views := make([]ToiletView, len(es))
 	for i, e := range es {
-		views[i] = ToiletView{StudentID: e.UserID, StudentName: e.User.Name, Since: *e.ToiletSince}
+		views[i] = ToiletView{StudentID: e.UserID, StudentName: displayName(e, e.User.Name), StudentNumber: e.StudentNumber, Since: *e.ToiletSince}
 	}
 	return views, err
 }
@@ -453,9 +453,14 @@ func (s *Store) WaitingCalls(ctx context.Context, roomID string) ([]CallView, er
 		Where("room_id = ? AND status = ?", roomID, "WAITING").Order("id").Find(&calls).Error; err != nil {
 		return nil, err
 	}
+	overrides, err := s.studentOverrides(ctx, roomID)
+	if err != nil {
+		return nil, err
+	}
 	views := make([]CallView, len(calls))
 	for i, c := range calls {
-		views[i] = CallView{ID: c.ID, StudentID: c.StudentID, StudentName: c.Student.Name, Type: c.Type, CreatedAt: c.CreatedAt}
+		e := overrides[c.StudentID]
+		views[i] = CallView{ID: c.ID, StudentID: c.StudentID, StudentName: displayName(e, c.Student.Name), StudentNumber: e.StudentNumber, Type: c.Type, CreatedAt: c.CreatedAt}
 	}
 	return views, nil
 }
@@ -570,9 +575,14 @@ func (s *Store) ListMemos(ctx context.Context, roomID, date string) ([]MemoView,
 	if err := q.Order("memos.lesson_date DESC, Student.email").Find(&memos).Error; err != nil {
 		return nil, err
 	}
+	overrides, err := s.studentOverrides(ctx, roomID)
+	if err != nil {
+		return nil, err
+	}
 	views := make([]MemoView, len(memos))
 	for i, m := range memos {
-		v := MemoView{ID: m.ID, StudentID: m.StudentID, StudentName: m.Student.Name, StudentEmail: m.Student.Email,
+		e := overrides[m.StudentID] // 授業を抜けた学生は、アカウントの名前で出る
+		v := MemoView{ID: m.ID, StudentID: m.StudentID, StudentName: displayName(e, m.Student.Name), StudentNumber: e.StudentNumber, StudentEmail: m.Student.Email,
 			Body: m.Body, LessonDate: m.LessonDate, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt}
 		if m.Call != nil {
 			t := m.Call.Type
