@@ -67,7 +67,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 
   # 両方のイメージができたら、launchs に知らせて入れ替える(main だけ)。
-  # secrets: LAUNCHS_URL / LAUNCHS_TOKEN_SERVER / LAUNCHS_TOKEN_WEB
+  # secrets: LAUNCHS_URL / LAUNCHS_TOKEN_SERVER / LAUNCHS_TOKEN_FRONT
   deploy:
     needs: publish
     if: github.ref == 'refs/heads/main'
@@ -77,7 +77,7 @@ jobs:
         env:
           URL: ${{ secrets.LAUNCHS_URL }}
           SERVER: ${{ secrets.LAUNCHS_TOKEN_SERVER }}
-          WEB: ${{ secrets.LAUNCHS_TOKEN_WEB }}
+          WEB: ${{ secrets.LAUNCHS_TOKEN_FRONT }}
         run: |
           # どちらかが未登録なら、片方だけ更新しないよう、何もせずに止める。
           if [ -z "$URL" ] || [ -z "$SERVER" ] || [ -z "$WEB" ]; then
